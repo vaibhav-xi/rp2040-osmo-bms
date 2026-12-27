@@ -74,3 +74,14 @@ With the relay open, move the upper end of the 100 kΩ resistor from `ID` to the
 .venv/bin/python tools/osmo_bus.py rail \
   --port /dev/cu.usbmodem21101 --relay --output rail-startup.csv
 ```
+
+## Measure the TH input
+
+With the relay open, move the upper end of the 100 kΩ resistor to `TH`. Keep GP26 at the divider midpoint and the 47 kΩ resistor to `P−`. Capture the existing 10 kΩ `TH` pull-down first. For a second capture, switch off the relay and lift the 10 kΩ resistor. The Pico divider still presents a 147 kΩ load in the second test. A high-impedance meter can give a closer steady-state open-circuit reading.
+
+```sh
+.venv/bin/python tools/osmo_bus.py th \
+  --port /dev/cu.usbmodem21101 --relay --output th-startup.csv
+```
+
+Keep the Osmo USB-C unplugged for fixed-resistor bench tests. Use the Osmo's own bias and change the resistance from `TH` to `P−` with power off. Fixing the resistance removes the response to real battery temperature. A battery installation needs a matched thermistor. [Example charger thermistor circuit](https://www.ti.com/lit/ds/symlink/bq25883.pdf#page=25)

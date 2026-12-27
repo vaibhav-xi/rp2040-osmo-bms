@@ -183,10 +183,11 @@ def main():
     offline = commands.add_parser("decode", help="decode a saved Pico capture")
     offline.add_argument("trace", type=Path)
     analog = commands.add_parser("id", help="capture divided ID on GP26 to CSV")
+    thermistor = commands.add_parser("th", help="capture divided TH on GP26 to CSV")
     rail = commands.add_parser("rail", help="capture divided camera-side P+ on GP26 to CSV")
     rail.add_argument("--cycles", type=int, choices=(1, 2), default=2)
     rail.add_argument("--off-ms", type=int, default=1250, help="relay-off interval between the two power-ups")
-    for command, seconds, rate in ((analog, 4, 12000), (rail, 10, 6000)):
+    for command, seconds, rate in ((analog, 4, 12000), (thermistor, 4, 12000), (rail, 10, 6000)):
         command.add_argument("--port", required=True)
         command.add_argument("--seconds", type=int, default=seconds)
         command.add_argument("--rate", type=int, choices=(6000, 12000, 24000, 48000, 96000), default=rate)
@@ -202,7 +203,7 @@ def main():
     try:
         if args.command != "decode" and args.output.exists():
             parser.error(f"output already exists: {args.output}")
-        if args.command in {"id", "rail"}:
+        if args.command in {"id", "th", "rail"}:
             if not 1 <= args.seconds <= 30 or args.seconds * args.rate > 60000:
                 parser.error("the requested duration and rate must fit in 60,000 samples")
             if any(not math.isfinite(value) or value <= 0 for value in (args.top_ohms, args.bottom_ohms, args.vref)):
