@@ -1,12 +1,16 @@
 """Capture or decode the first-generation Osmo Pocket battery bus."""
 
 import argparse
+import base64
+import csv
+import math
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
 
-SAMPLER = Path(__file__).resolve().parents[1] / "pico" / "capture.py"
+PICO_DIR = Path(__file__).resolve().parents[1] / "pico"
 
 
 def parse_trace(trace):
@@ -97,8 +101,8 @@ def show_trace(samples, limit, times_ms, show_edges):
             print(f"{index:5d}  {timestamp}SDA={state & 1} SCL={state >> 1}")
 
 
-def capture(port, seconds, relay):
-    script = f"{SAMPLER.read_text()}\ncapture({seconds}, {relay})\n"
+def run_sampler(port, seconds, filename, call):
+    script = f"{(PICO_DIR / filename).read_text()}\n{call}\n"
     print(f"Starting {seconds}s capture on {port}", flush=True)
     result = subprocess.run(
         [sys.executable, "-m", "mpremote", "connect", port, "resume", "exec", script],
@@ -111,6 +115,36 @@ def capture(port, seconds, relay):
     return result.stdout
 
 
+def write_id_csv(trace, output, reference, divider_scale):
+    lines = iter(trace.splitlines())
+    header = next((line.split() for line in lines if line.startswith("OSMO_ID_V1 ")), [])
+    if len(header) != 4:
+        raise ValueError("Missing Pico ADC trace header")
+    rate, relay_sample, count = map(int, header[1:])
+    data = base64.b64decode("".join(lines), validate=True)
+    if len(data) != 2 * count or not 1 <= count <= 60000 or rate <= 0 or not -1 <= relay_sample < count:
+        raise ValueError("Incomplete or invalid Pico ADC trace")
+
+    samples = [sample for (sample,) in struct.iter_unpack("<H", data)]
+    if any(sample > 4095 for sample in samples):
+        raise ValueError("Pico reported ADC conversion errors")
+
+    zero = max(0, relay_sample)
+    scale = reference * divider_scale / 4096
+    with output.open("x", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["seconds", "id_volts_estimate", "adc_counts"])
+        writer.writerows(
+            (f"{(index - zero) / rate:.8f}", f"{sample * scale:.5f}", sample)
+            for index, sample in enumerate(samples)
+        )
+    low, high = min(samples), max(samples)
+    print(f"{count} samples at {rate} samples/s, estimated ID range {low * scale:.3f}–{high * scale:.3f} V")
+    if high == 4095:
+        print("The ADC reached full scale. Peak ID voltage is uncertain.")
+    print(f"Saved {output}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -121,17 +155,36 @@ def main():
     live.add_argument("--output", type=Path, required=True)
     offline = commands.add_parser("decode", help="decode a saved Pico capture")
     offline.add_argument("trace", type=Path)
+    analog = commands.add_parser("id", help="capture divided ID on GP26 to CSV")
+    analog.add_argument("--port", required=True)
+    analog.add_argument("--seconds", type=int, default=4)
+    analog.add_argument("--rate", type=int, choices=(6000, 12000, 24000, 48000, 96000), default=12000)
+    analog.add_argument("--relay", action="store_true", help="switch the verified GP2 relay for the capture")
+    analog.add_argument("--output", type=Path, required=True)
+    analog.add_argument("--top-ohms", type=float, default=100_000)
+    analog.add_argument("--bottom-ohms", type=float, default=47_000)
+    analog.add_argument("--vref", type=float, default=3.3)
     for command in (live, offline):
         command.add_argument("--edges", action="store_true", help="show every sampled state and any timestamp")
     args = parser.parse_args()
 
     try:
+        if args.command in {"capture", "id"} and args.output.exists():
+            parser.error(f"output already exists: {args.output}")
+        if args.command == "id":
+            if not 1 <= args.seconds <= 30 or args.seconds * args.rate > 60000:
+                parser.error("the requested duration and rate must fit in 60,000 samples")
+            if any(not math.isfinite(value) or value <= 0 for value in (args.top_ohms, args.bottom_ohms, args.vref)):
+                parser.error("divider resistances and reference voltage must be positive and finite")
+            scale = (args.top_ohms + args.bottom_ohms) / args.bottom_ohms
+            call = f"capture_id({args.seconds}, {args.rate}, {args.relay})"
+            trace = run_sampler(args.port, args.seconds, "capture_id.py", call)
+            write_id_csv(trace, args.output, args.vref, scale)
+            return
         if args.command == "capture":
             if not 1 <= args.seconds <= 30:
                 parser.error("--seconds must be between 1 and 30")
-            if args.output.exists():
-                parser.error(f"output already exists: {args.output}")
-            trace = capture(args.port, args.seconds, args.relay)
+            trace = run_sampler(args.port, args.seconds, "capture.py", f"capture({args.seconds}, {args.relay})")
             samples, limit, times_ms = parse_trace(trace)
             with args.output.open("x") as output:
                 output.write(trace)

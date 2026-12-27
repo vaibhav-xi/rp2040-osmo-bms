@@ -1,0 +1,73 @@
+import time
+from binascii import b2a_base64
+
+import rp2
+from machine import ADC, Pin, mem32
+
+
+# RP2040 datasheet sections 2.5 and 4.9. GP26 is ADC input 0.
+ADC_CS = 0x4004C000
+ADC_FCS = 0x4004C008
+ADC_FIFO = 0x4004C00C
+ADC_DIV = 0x4004C010
+ADC_ENABLE = 1
+ADC_RUN = 1 << 3
+ADC_READY = 1 << 8
+FIFO_EMPTY = 1 << 8
+FIFO_CONFIG = (1 << 24) | (1 << 3) | (1 << 2) | 1  # Threshold 1, DREQ, errors, enable.
+ADC_DREQ = 36
+ADC_CLOCK = 48_000_000
+
+
+def capture_id(seconds, rate, switch_relay):
+    count = seconds * rate
+    if not 1 <= count <= 60000 or not 1000 <= rate <= 500_000 or ADC_CLOCK % rate:
+        raise ValueError("Invalid rate or sample count")
+
+    samples = bytearray(count * 2)
+    ADC(Pin(26))  # Put the pad into analog input mode before touching the ADC registers.
+    previous_div = mem32[ADC_DIV]
+    previous_fifo = mem32[ADC_FCS] & 0x0F00000F
+    previous_cs = mem32[ADC_CS] & 0x001F7003
+    dma = rp2.DMA()
+    relay = None
+    relay_sample = -1
+    try:
+        if switch_relay:
+            relay = Pin(2, Pin.OUT, value=0)
+
+        mem32[ADC_CS] = ADC_ENABLE
+        while not mem32[ADC_FCS] & FIFO_EMPTY:
+            _ = mem32[ADC_FIFO]
+        mem32[ADC_DIV] = (ADC_CLOCK // rate - 1) << 8
+        mem32[ADC_FCS] = FIFO_CONFIG
+        ctrl = dma.pack_ctrl(size=1, inc_read=False, inc_write=True, treq_sel=ADC_DREQ)
+        dma.config(read=ADC_FIFO, write=samples, count=count, ctrl=ctrl, trigger=True)
+        mem32[ADC_CS] = ADC_ENABLE | ADC_RUN
+
+        if relay is not None:
+            time.sleep_ms(100)
+            relay_sample = count - dma.count
+            relay.on()
+
+        deadline = time.ticks_add(time.ticks_ms(), seconds * 1000 + 500)
+        while dma.active():
+            if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
+                raise RuntimeError("ADC capture timed out")
+            time.sleep_ms(1)
+    finally:
+        if relay is not None:
+            relay.off()
+        mem32[ADC_CS] = ADC_ENABLE
+        dma.close()
+        while not mem32[ADC_CS] & ADC_READY:
+            time.sleep_us(1)
+        while not mem32[ADC_FCS] & FIFO_EMPTY:
+            _ = mem32[ADC_FIFO]
+        mem32[ADC_FCS] = previous_fifo
+        mem32[ADC_DIV] = previous_div
+        mem32[ADC_CS] = previous_cs
+
+    print("OSMO_ID_V1", rate, relay_sample, count)
+    for start in range(0, len(samples), 768):
+        print(b2a_base64(samples[start : start + 768]).decode().rstrip())

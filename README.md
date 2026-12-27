@@ -34,3 +34,24 @@ python3 tools/osmo_bus.py decode boot.trace --edges
 ```
 
 The trace stores the initial bus state and up to 32,767 subsequent changes. The decoder reports 7-bit addresses, direction, data, ACK/NACK, and transaction boundaries. `--edges` adds the SDA/SCL state and the time since the first sample. Use an oscilloscope to check analog levels and rise times.
+
+## Capture the ID voltage
+
+With the relay open, wire a divider from the disconnected `ID` pad to the Pico. Keep the Pico USB-powered and its ground connected to `P−`. Leave the old 10 kΩ `ID` pull-down disconnected for this measurement.
+
+```text
+Osmo ID ── 100 kΩ ──┬── Pico GP26 / ADC0 (physical pin 31)
+                     │
+                   47 kΩ
+                     │
+Osmo P− ─────────────┴── Pico GND
+```
+
+The divider scales 8.8 V at `ID` to about 2.81 V at GP26. The 147 kΩ divider also loads the pin, so a weakly biased ID line may look different with it connected. A high-impedance scope probe offers a less intrusive comparison. [Pico pinout and ADC limits](https://datasheets.raspberrypi.org/pico/pico_datasheet.pdf)
+
+```sh
+.venv/bin/python tools/osmo_bus.py id \
+  --port /dev/cu.usbmodem21101 --relay --output id-startup.csv
+```
+
+The default capture takes four seconds at 12,000 samples/s and starts before GP2 closes the relay. Plot `id_volts_estimate` against `seconds` in the CSV. Time zero is the GP2 enable signal. The output also includes the raw ADC counts, since voltages are estimates based on nominal resistor values and ADC reference voltage. For a closer look at the first half-second, select a faster rate such as `--seconds 1 --rate 48000`.
