@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+from bisect import bisect_right
 import csv
 import math
 from pathlib import Path
@@ -106,8 +107,9 @@ def show_trace(samples, limit, times_ms, show_edges, relay_events):
             print(f"{index:5d}  {timestamp}SDA={state & 1} SCL={state >> 1}")
 
 
-def run_sampler(port, seconds, filename, call):
-    script = f"{(PICO_DIR / filename).read_text()}\n{call}\n"
+def run_sampler(port, seconds, filenames, call):
+    source = "\n".join((PICO_DIR / filename).read_text() for filename in filenames)
+    script = f"{source}\n{call}\n"
     print(f"Starting {seconds:g}s capture on {port}", flush=True)
     result = subprocess.run(
         [sys.executable, "-m", "mpremote", "connect", port, "resume", "exec", script],
@@ -120,9 +122,17 @@ def run_sampler(port, seconds, filename, call):
     return result.stdout
 
 
-def write_id_csv(trace, output, reference, divider_scale):
+def write_voltage_csv(trace, output, reference, divider_scale, signal):
     lines = iter(trace.splitlines())
-    header = next((line.split() for line in lines if line.startswith("OSMO_ID_V1 ")), [])
+    relay_events = []
+    header = []
+    for line in lines:
+        if line.startswith("OSMO_ID_V1 "):
+            header = line.split()
+            break
+        if line.startswith("OSMO_ADC_RELAY_V1 "):
+            index, level = map(int, line.split()[1:])
+            relay_events.append((index, level))
     if len(header) != 4:
         raise ValueError("Missing Pico ADC trace header")
     rate, relay_sample, count = map(int, header[1:])
@@ -136,17 +146,26 @@ def write_id_csv(trace, output, reference, divider_scale):
 
     zero = max(0, relay_sample)
     scale = reference * divider_scale / 4096
+    fields = ["seconds", f"{signal}_volts_estimate", "adc_counts"]
+    show_relay = signal == "rail" and bool(relay_events)
+    if show_relay:
+        fields.append("relay_enable")
+    event_indices = [index for index, _ in relay_events]
+    event_levels = [0, *(level for _, level in relay_events)]
     with output.open("x", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["seconds", "id_volts_estimate", "adc_counts"])
-        writer.writerows(
-            (f"{(index - zero) / rate:.8f}", f"{sample * scale:.5f}", sample)
-            for index, sample in enumerate(samples)
-        )
+        writer.writerow(fields)
+        for index, sample in enumerate(samples):
+            row = [f"{(index - zero) / rate:.8f}", f"{sample * scale:.5f}", sample]
+            if show_relay:
+                row.append(event_levels[bisect_right(event_indices, index)])
+            writer.writerow(row)
     low, high = min(samples), max(samples)
-    print(f"{count} samples at {rate} samples/s, estimated ID range {low * scale:.3f}–{high * scale:.3f} V")
+    print(f"{count} samples at {rate} samples/s, estimated {signal.upper()} range {low * scale:.3f}–{high * scale:.3f} V")
+    for index, level in relay_events:
+        print(f"Relay {'on' if level else 'off'} at {(index - zero) / rate:.6f} s ({index} samples)")
     if high == 4095:
-        print("The ADC reached full scale. Peak ID voltage is uncertain.")
+        print("The ADC reached full scale. Peak voltage is uncertain.")
     print(f"Saved {output}")
 
 
@@ -159,50 +178,70 @@ def main():
     live.add_argument("--relay", action="store_true", help="switch the verified GP2 relay for the capture")
     live.add_argument("--cycles", type=int, choices=(1, 2), default=1, help="number of relay power-ups")
     live.add_argument("--off-ms", type=int, default=1000, help="relay-off interval between two power-ups")
+    live.add_argument("--probe", action="store_true", help="send address-only probes to 0x0b, 0x36 and 0x55 on each boot")
     live.add_argument("--output", type=Path, required=True)
     offline = commands.add_parser("decode", help="decode a saved Pico capture")
     offline.add_argument("trace", type=Path)
     analog = commands.add_parser("id", help="capture divided ID on GP26 to CSV")
-    analog.add_argument("--port", required=True)
-    analog.add_argument("--seconds", type=int, default=4)
-    analog.add_argument("--rate", type=int, choices=(6000, 12000, 24000, 48000, 96000), default=12000)
-    analog.add_argument("--relay", action="store_true", help="switch the verified GP2 relay for the capture")
-    analog.add_argument("--output", type=Path, required=True)
-    analog.add_argument("--top-ohms", type=float, default=100_000)
-    analog.add_argument("--bottom-ohms", type=float, default=47_000)
-    analog.add_argument("--vref", type=float, default=3.3)
+    rail = commands.add_parser("rail", help="capture divided camera-side P+ on GP26 to CSV")
+    rail.add_argument("--cycles", type=int, choices=(1, 2), default=2)
+    rail.add_argument("--off-ms", type=int, default=1250, help="relay-off interval between the two power-ups")
+    for command, seconds, rate in ((analog, 4, 12000), (rail, 10, 6000)):
+        command.add_argument("--port", required=True)
+        command.add_argument("--seconds", type=int, default=seconds)
+        command.add_argument("--rate", type=int, choices=(6000, 12000, 24000, 48000, 96000), default=rate)
+        command.add_argument("--relay", action="store_true", help="switch the verified GP2 relay for the capture")
+        command.add_argument("--output", type=Path, required=True)
+        command.add_argument("--top-ohms", type=float, default=100_000)
+        command.add_argument("--bottom-ohms", type=float, default=47_000)
+        command.add_argument("--vref", type=float, default=3.3)
     for command in (live, offline):
         command.add_argument("--edges", action="store_true", help="show every sampled state and any timestamp")
     args = parser.parse_args()
 
     try:
-        if args.command in {"capture", "id"} and args.output.exists():
+        if args.command != "decode" and args.output.exists():
             parser.error(f"output already exists: {args.output}")
-        if args.command == "id":
+        if args.command in {"id", "rail"}:
             if not 1 <= args.seconds <= 30 or args.seconds * args.rate > 60000:
                 parser.error("the requested duration and rate must fit in 60,000 samples")
             if any(not math.isfinite(value) or value <= 0 for value in (args.top_ohms, args.bottom_ohms, args.vref)):
                 parser.error("divider resistances and reference voltage must be positive and finite")
             scale = (args.top_ohms + args.bottom_ohms) / args.bottom_ohms
-            call = f"capture_id({args.seconds}, {args.rate}, {args.relay})"
-            trace = run_sampler(args.port, args.seconds, "capture_id.py", call)
-            write_id_csv(trace, args.output, args.vref, scale)
+            first_on_ms = off_ms = 0
+            if args.command == "rail" and args.cycles == 2:
+                off_ms = args.off_ms
+                first_on_ms = (args.seconds * 1000 - 100 - off_ms) // 2
+                if not args.relay or off_ms <= 0 or first_on_ms < 100:
+                    parser.error("two rail power-ups require --relay and a positive off interval that fits in the capture")
+            call = f"capture_id({args.seconds}, {args.rate}, {args.relay}, {first_on_ms}, {off_ms})"
+            trace = run_sampler(args.port, args.seconds, ("capture_id.py",), call)
+            write_voltage_csv(trace, args.output, args.vref, scale, args.command)
             return
         if args.command == "capture":
-            if args.seconds < 1 or args.off_ms < 0 or (args.cycles == 2 and not args.relay):
-                parser.error("use a positive window and enable --relay for two power-ups")
+            if args.seconds < 1 or args.off_ms < 0:
+                parser.error("use a positive capture window and a nonnegative off interval")
+            if (args.cycles == 2 or args.probe) and not args.relay:
+                parser.error("--cycles 2 and --probe require --relay")
             duration = args.seconds * args.cycles + ((args.cycles - 1) * args.off_ms / 1000)
             if duration > 30:
                 parser.error("total capture must be at most 30 seconds")
-            call = f"capture({args.seconds}, {args.relay}, {args.cycles}, {args.off_ms})"
-            trace = run_sampler(args.port, duration, "capture.py", call)
+            files = ("capture.py", "probe_bus.py") if args.probe else ("capture.py",)
+            callback = "probe_powered_bus" if args.probe else "None"
+            call = f"capture({args.seconds}, {args.relay}, {args.cycles}, {args.off_ms}, {callback})"
+            trace = run_sampler(args.port, duration, files, call)
             samples, limit, times_ms = parse_trace(trace)
             with args.output.open("x") as output:
                 output.write(trace)
         else:
             trace = args.trace.read_text()
             samples, limit, times_ms = parse_trace(trace)
-        relay_events = [tuple(map(int, line.split()[1:])) for line in trace.splitlines() if line.startswith("OSMO_RELAY_V1 ")]
+        lines = trace.splitlines()
+        relay_events = [tuple(map(int, line.split()[1:])) for line in lines if line.startswith("OSMO_RELAY_V1 ")]
+        for line in lines:
+            if line.startswith("OSMO_PROBE_V1 "):
+                _, cycle, address, result = line.split()
+                print(f"Pico probe on boot {cycle}: 0x{address} {result}")
         show_trace(samples, limit, times_ms, args.edges, relay_events)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")

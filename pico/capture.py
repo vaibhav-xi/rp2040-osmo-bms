@@ -27,7 +27,7 @@ def sample_bus():
     wrap()
 
 
-def capture(seconds, switch_relay, cycles=1, off_ms=1000):
+def capture(seconds, switch_relay, cycles=1, off_ms=1000, on_power=None):
     if not 1 <= seconds <= 30:
         raise ValueError("Capture duration must be 1–30 seconds")
 
@@ -56,7 +56,10 @@ def capture(seconds, switch_relay, cycles=1, off_ms=1000):
             for cycle in range(cycles):
                 relay.on()
                 relay_events.append((1, time.ticks_diff(time.ticks_us(), armed_at)))
-                time.sleep_ms(seconds * 1000)
+                deadline = time.ticks_add(time.ticks_ms(), seconds * 1000)
+                if on_power is not None:
+                    on_power(cycle + 1)
+                time.sleep_ms(max(0, time.ticks_diff(deadline, time.ticks_ms())))
                 relay.off()
                 relay_events.append((0, time.ticks_diff(time.ticks_us(), armed_at)))
                 if cycle + 1 < cycles:

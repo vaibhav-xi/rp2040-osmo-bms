@@ -45,3 +45,7 @@ With `ID` tied to `P−` during an earlier manual test, the owner's PIO sniffer 
 Running that same PIO decoder alongside the edge sampler with the ADC divider still connected to `ID` produced zero words. The sequence was 4 s on, 1.25 s off, and 9 s on. The edge sampler recorded a START-like fall at the first shutdown and a return to idle after the second enable. [Side-by-side capture with the ID divider](captures/manual-sniffer-compare.trace)
 
 The owner then confirmed the 10 kΩ pull-down from `ID` to `P−`. The original decoder printed zero words with the 4 s / 1.25 s / 9 s sequence and again with 6.5 s on, 1.5 s off, and 12 s on. Each edge trace recorded seven states and no complete I²C address. [1.25-second interval capture](captures/manual-sniffer-id-10k.trace) · [1.5-second interval capture](captures/manual-sniffer-id-10k-button.trace)
+
+### Pico-initiated I²C probes
+
+The owner clarified that the earlier byte bursts coincided with sparks during manual wiring. Contact transients are a plausible source, so the bursts were excluded when selecting probe addresses. The Pico sent address-only write phases to the three documented comparison addresses, `0x0B`, `0x36`, and `0x55`, about 300 ms into each of two relay power-ups. The simultaneous edge capture decoded all six attempted addresses and their STOPs. All six attempts received NACK. The test establishes that the Pico can drive and observe the bus at the camera connector and that those addresses did not respond in these startup windows. [Address probe trace](captures/address-first.trace)

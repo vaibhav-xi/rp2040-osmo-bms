@@ -19,7 +19,7 @@ ADC_DREQ = 36
 ADC_CLOCK = 48_000_000
 
 
-def capture_id(seconds, rate, switch_relay):
+def capture_id(seconds, rate, switch_relay, first_on_ms=0, off_ms=0):
     count = seconds * rate
     if not 1 <= count <= 60000 or not 1000 <= rate <= 500_000 or ADC_CLOCK % rate:
         raise ValueError("Invalid rate or sample count")
@@ -32,6 +32,7 @@ def capture_id(seconds, rate, switch_relay):
     dma = rp2.DMA()
     relay = None
     relay_sample = -1
+    relay_events = []
     try:
         if switch_relay:
             relay = Pin(2, Pin.OUT, value=0)
@@ -49,6 +50,14 @@ def capture_id(seconds, rate, switch_relay):
             time.sleep_ms(100)
             relay_sample = count - dma.count
             relay.on()
+            relay_events.append((relay_sample, 1))
+            if first_on_ms:
+                time.sleep_ms(first_on_ms)
+                relay.off()
+                relay_events.append((count - dma.count, 0))
+                time.sleep_ms(off_ms)
+                relay.on()
+                relay_events.append((count - dma.count, 1))
 
         deadline = time.ticks_add(time.ticks_ms(), seconds * 1000 + 500)
         while dma.active():
@@ -68,6 +77,8 @@ def capture_id(seconds, rate, switch_relay):
         mem32[ADC_DIV] = previous_div
         mem32[ADC_CS] = previous_cs
 
+    for index, level in relay_events:
+        print("OSMO_ADC_RELAY_V1", index, level)
     print("OSMO_ID_V1", rate, relay_sample, count)
     for start in range(0, len(samples), 768):
         print(b2a_base64(samples[start : start + 768]).decode().rstrip())

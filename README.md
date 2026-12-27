@@ -43,6 +43,8 @@ Use two relay cycles to reproduce traffic that appears on the second power-up. T
   --off-ms 1000 --edges --output second-boot.trace
 ```
 
+Add `--probe` to try the comparison addresses `0x0B`, `0x36`, and `0x55` about 300 ms after each power-on. The Pico waits for an idle bus and sends the address followed by STOP. The capture records the resulting ACK or NACK and the corresponding wire activity.
+
 ## Capture the ID voltage
 
 With the relay open, wire a divider from the disconnected `ID` pad to the Pico. Keep the Pico USB-powered and its ground connected to `P−`. Leave the old 10 kΩ `ID` pull-down disconnected for this measurement.
@@ -63,3 +65,12 @@ The divider scales 8.8 V at `ID` to about 2.81 V at GP26. The 147 kΩ divider al
 ```
 
 The default capture takes four seconds at 12,000 samples/s and starts before GP2 closes the relay. Plot `id_volts_estimate` against `seconds` in the CSV. Time zero is the GP2 enable signal. The output also includes the raw ADC counts, since voltages are estimates based on nominal resistor values and ADC reference voltage. For a closer look at the first half-second, select a faster rate such as `--seconds 1 --rate 48000`.
+
+## Capture the camera supply
+
+With the relay open, move the upper end of the 100 kΩ resistor from `ID` to the camera-side `P+` after the relay. GP26 remains connected to the divider midpoint, with 47 kΩ from that point to `P−`. Use `rail` to capture two power-ups in a 10-second window. The CSV records `rail_volts_estimate` and the GP2 relay command for each sample.
+
+```sh
+.venv/bin/python tools/osmo_bus.py rail \
+  --port /dev/cu.usbmodem21101 --relay --output rail-startup.csv
+```
