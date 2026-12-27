@@ -30,7 +30,7 @@ python3 -m venv .venv
 The sampler starts before the relay closes. After it clicks, hold the Osmo Power/Function button for about one second. The relay opens at the end of the capture. Save any recordings and remove the microSD card before routine relay tests. Omit `--relay` for a passive capture with independently controlled camera power. [DJI power-button instructions](https://www.dji.com/support/product/osmo-pocket) · [MicroPython DMA](https://docs.micropython.org/en/latest/library/rp2.DMA.html)
 
 ```sh
-python3 tools/osmo_bus.py decode boot.trace
+python3 tools/osmo_bus.py decode boot.trace --edges
 ```
 
-The trace stores the initial bus state and up to 32,767 subsequent changes. The decoder reports 7-bit addresses, direction, data, ACK/NACK, and transaction boundaries. Use an oscilloscope or logic analyzer to measure timing and check analog levels.
+The trace stores the initial bus state and up to 32,767 subsequent changes. The decoder reports 7-bit addresses, direction, data, ACK/NACK, and transaction boundaries. `--edges` adds the SDA/SCL state and the time since the first sample. Use an oscilloscope to check analog levels and rise times.

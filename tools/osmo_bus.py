@@ -6,19 +6,33 @@ import subprocess
 import sys
 
 
-TRACE_HEADER = "OSMO_TRACE_V1"
 SAMPLER = Path(__file__).resolve().parents[1] / "pico" / "capture.py"
 
 
 def parse_trace(trace):
     lines = iter(trace.splitlines())
-    header = next((line.split() for line in lines if line.startswith(TRACE_HEADER)), [])
-    if len(header) != 3 or header[0] != TRACE_HEADER or header[2] not in {"LIMIT", "WINDOW"}:
+    header = next((line.split() for line in lines if line.startswith("OSMO_TRACE_")), [])
+    if len(header) < 3 or header[2] not in {"LIMIT", "WINDOW"}:
         raise ValueError("Missing or invalid Pico trace header")
-    samples = "".join(lines)
-    if len(samples) != int(header[1]) or set(samples) - set("0123"):
+    count = int(header[1])
+    if header[0] == "OSMO_TRACE_V1" and len(header) == 3:
+        states = "".join(lines)
+        if len(states) != count or set(states) - set("0123"):
+            raise ValueError("Incomplete or invalid Pico trace data")
+        return [int(state) for state in states], header[2] == "LIMIT", None
+    if header[0] != "OSMO_TRACE_V2" or len(header) != 4:
+        raise ValueError("Unsupported Pico trace format")
+
+    clock_hz = int(header[3])
+    words = [int(word, 16) for line in lines for word in line.split()]
+    if len(words) != count or clock_hz <= 0 or any(not 0 <= word <= 0xFFFFFFFF for word in words):
         raise ValueError("Incomplete or invalid Pico trace data")
-    return [int(sample) for sample in samples], header[2] == "LIMIT"
+    ticks = [word >> 2 for word in words]
+    if any(later >= earlier for earlier, later in zip(ticks, ticks[1:])):
+        raise ValueError("Invalid Pico trace timestamps")
+    # V2 records a 30-bit down counter driven by an 11-cycle PIO loop.
+    times_ms = [(ticks[0] - tick) * 11000 / clock_hz for tick in ticks]
+    return [word & 3 for word in words], header[2] == "LIMIT", times_ms
 
 
 def decode(samples):
@@ -54,7 +68,7 @@ def decode(samples):
         yield fields, "END OF TRACE", bit_count
 
 
-def show_trace(samples, limit):
+def show_trace(samples, limit, times_ms, show_edges):
     print(f"{len(samples)} bus samples" + (" (buffer filled)" if limit else ""))
     if not samples:
         return
@@ -77,6 +91,10 @@ def show_trace(samples, limit):
             summary = "START without complete address"
         extra = f", {extra_bits} extra bits" if extra_bits else ""
         print(f"{index:4d}  {summary}  [{end}{extra}]")
+    if show_edges:
+        for index, state in enumerate(samples):
+            timestamp = "" if times_ms is None else f"{times_ms[index]:12.6f} ms  "
+            print(f"{index:5d}  {timestamp}SDA={state & 1} SCL={state >> 1}")
 
 
 def capture(port, seconds, relay):
@@ -103,6 +121,8 @@ def main():
     live.add_argument("--output", type=Path, required=True)
     offline = commands.add_parser("decode", help="decode a saved Pico capture")
     offline.add_argument("trace", type=Path)
+    for command in (live, offline):
+        command.add_argument("--edges", action="store_true", help="show every sampled state and any timestamp")
     args = parser.parse_args()
 
     try:
@@ -112,12 +132,12 @@ def main():
             if args.output.exists():
                 parser.error(f"output already exists: {args.output}")
             trace = capture(args.port, args.seconds, args.relay)
-            samples, limit = parse_trace(trace)
+            samples, limit, times_ms = parse_trace(trace)
             with args.output.open("x") as output:
                 output.write(trace)
         else:
-            samples, limit = parse_trace(args.trace.read_text())
-        show_trace(samples, limit)
+            samples, limit, times_ms = parse_trace(args.trace.read_text())
+        show_trace(samples, limit, times_ms, args.edges)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
 
