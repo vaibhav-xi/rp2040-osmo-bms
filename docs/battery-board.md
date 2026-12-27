@@ -35,3 +35,7 @@ In a separate power window, the owner reported 0.2–1.5 V from `ID` to `P−` a
 ### ID waveform through the Pico ADC
 
 With the original 10 kΩ pull-down disconnected and the 100 kΩ / 47 kΩ divider on GP26, two captures recorded 100 ms before GP2 relay enable and about 3.9 s or 9.9 s afterward. The median was 0.222 V both before and after enable in both runs. The first capture ranged from 0.116 to 0.305 V at 12,000 samples/s. The second ranged from 0.121 to 0.315 V at 6,000 samples/s. Neither captured a repeatable pulse train or a sustained level change at startup. The 147 kΩ divider loads `ID`, so the unloaded waveform still needs a high-impedance probe. [Waveform plot](captures/id-waveform.png) · [4-second raw capture](captures/id-startup-live.csv.gz) · [10-second raw capture](captures/id-extended-live.csv.gz)
+
+### Two power-ups in one bus capture
+
+The owner reported seeing I²C output on a second power-up in a previous manual test. A continuous passive capture with the current `ID` divider and `TH` connection compared paired power-ups with 60 ms, 250 ms, 1 s, 1.5 s, and 3 s of relay-off time. GPIO2 command markers were recorded alongside the bus edges. In all five runs, the apparent START occurred 24.7–25.4 ms after the first relay-off command as the lines fell to zero. The second power-ups returned the bus to idle without a complete I²C address. The timing places the apparent START during shutdown. [1-second interval trace](captures/double-1000ms.trace) · [1.5-second interval trace](captures/double-1500ms-button-window.trace)

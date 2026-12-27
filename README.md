@@ -35,6 +35,14 @@ python3 tools/osmo_bus.py decode boot.trace --edges
 
 The trace stores the initial bus state and up to 32,767 subsequent changes. The decoder reports 7-bit addresses, direction, data, ACK/NACK, and transaction boundaries. `--edges` adds the SDA/SCL state and the time since the first sample. Use an oscilloscope to check analog levels and rise times.
 
+Use two relay cycles to reproduce traffic that appears on the second power-up. This example leaves the camera powered for four seconds per cycle and switches it off for one second in between. The trace records relay commands and bus edges against the same capture start.
+
+```sh
+.venv/bin/python tools/osmo_bus.py capture \
+  --port /dev/cu.usbmodem21101 --relay --cycles 2 --seconds 4 \
+  --off-ms 1000 --edges --output second-boot.trace
+```
+
 ## Capture the ID voltage
 
 With the relay open, wire a divider from the disconnected `ID` pad to the Pico. Keep the Pico USB-powered and its ground connected to `P−`. Leave the old 10 kΩ `ID` pull-down disconnected for this measurement.

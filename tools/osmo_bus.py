@@ -40,24 +40,26 @@ def parse_trace(trace):
 
 
 def decode(samples):
-    """Yield (byte/ACK pairs, ending, extra clock count) for each address phase."""
+    """Yield byte/ACK pairs, ending, extra clock count, and START index."""
     if not samples:
         return
 
     previous = samples[0]
     fields = None
     bit_count = word = 0
-    for current in samples[1:]:
+    start_index = 0
+    for index, current in enumerate(samples[1:], 1):
         change = previous ^ current
         if change == 1 and current & 2:
             start = (current & 1) == 0
             if fields is not None:
-                yield fields, "RESTART" if start else "STOP", max(0, bit_count - 1)
+                yield fields, "RESTART" if start else "STOP", max(0, bit_count - 1), start_index
             fields = [] if start else None
+            start_index = index
             bit_count = word = 0
         elif change == 3 and fields is not None:
             # These edges cannot establish SDA's value at the clock transition.
-            yield fields, "DESYNC", bit_count
+            yield fields, "DESYNC", bit_count, start_index
             fields = None
         elif change == 2 and current & 2 and fields is not None:
             if bit_count == 8:
@@ -69,11 +71,13 @@ def decode(samples):
         previous = current
 
     if fields is not None:
-        yield fields, "END OF TRACE", bit_count
+        yield fields, "END OF TRACE", bit_count, start_index
 
 
-def show_trace(samples, limit, times_ms, show_edges):
+def show_trace(samples, limit, times_ms, show_edges, relay_events):
     print(f"{len(samples)} bus samples" + (" (buffer filled)" if limit else ""))
+    for level, elapsed_us in relay_events:
+        print(f"Relay {'on' if level else 'off'} at {elapsed_us / 1000:.3f} ms")
     if not samples:
         return
 
@@ -84,7 +88,7 @@ def show_trace(samples, limit, times_ms, show_edges):
     stages = list(decode(samples))
     if not stages:
         print("No I²C START detected")
-    for index, (fields, end, extra_bits) in enumerate(stages, 1):
+    for index, (fields, end, extra_bits, start_index) in enumerate(stages, 1):
         if fields:
             address, ack = fields[0]
             direction = "read" if address & 1 else "write"
@@ -94,7 +98,8 @@ def show_trace(samples, limit, times_ms, show_edges):
         else:
             summary = "START without complete address"
         extra = f", {extra_bits} extra bits" if extra_bits else ""
-        print(f"{index:4d}  {summary}  [{end}{extra}]")
+        timestamp = "" if times_ms is None else f"{times_ms[start_index]:12.6f} ms  "
+        print(f"{index:4d}  {timestamp}{summary}  [{end}{extra}]")
     if show_edges:
         for index, state in enumerate(samples):
             timestamp = "" if times_ms is None else f"{times_ms[index]:12.6f} ms  "
@@ -103,7 +108,7 @@ def show_trace(samples, limit, times_ms, show_edges):
 
 def run_sampler(port, seconds, filename, call):
     script = f"{(PICO_DIR / filename).read_text()}\n{call}\n"
-    print(f"Starting {seconds}s capture on {port}", flush=True)
+    print(f"Starting {seconds:g}s capture on {port}", flush=True)
     result = subprocess.run(
         [sys.executable, "-m", "mpremote", "connect", port, "resume", "exec", script],
         capture_output=True,
@@ -152,6 +157,8 @@ def main():
     live.add_argument("--port", required=True)
     live.add_argument("--seconds", type=int, default=10)
     live.add_argument("--relay", action="store_true", help="switch the verified GP2 relay for the capture")
+    live.add_argument("--cycles", type=int, choices=(1, 2), default=1, help="number of relay power-ups")
+    live.add_argument("--off-ms", type=int, default=1000, help="relay-off interval between two power-ups")
     live.add_argument("--output", type=Path, required=True)
     offline = commands.add_parser("decode", help="decode a saved Pico capture")
     offline.add_argument("trace", type=Path)
@@ -182,15 +189,21 @@ def main():
             write_id_csv(trace, args.output, args.vref, scale)
             return
         if args.command == "capture":
-            if not 1 <= args.seconds <= 30:
-                parser.error("--seconds must be between 1 and 30")
-            trace = run_sampler(args.port, args.seconds, "capture.py", f"capture({args.seconds}, {args.relay})")
+            if args.seconds < 1 or args.off_ms < 0 or (args.cycles == 2 and not args.relay):
+                parser.error("use a positive window and enable --relay for two power-ups")
+            duration = args.seconds * args.cycles + ((args.cycles - 1) * args.off_ms / 1000)
+            if duration > 30:
+                parser.error("total capture must be at most 30 seconds")
+            call = f"capture({args.seconds}, {args.relay}, {args.cycles}, {args.off_ms})"
+            trace = run_sampler(args.port, duration, "capture.py", call)
             samples, limit, times_ms = parse_trace(trace)
             with args.output.open("x") as output:
                 output.write(trace)
         else:
-            samples, limit, times_ms = parse_trace(args.trace.read_text())
-        show_trace(samples, limit, times_ms, args.edges)
+            trace = args.trace.read_text()
+            samples, limit, times_ms = parse_trace(trace)
+        relay_events = [tuple(map(int, line.split()[1:])) for line in trace.splitlines() if line.startswith("OSMO_RELAY_V1 ")]
+        show_trace(samples, limit, times_ms, args.edges, relay_events)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
 

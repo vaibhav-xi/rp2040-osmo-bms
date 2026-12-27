@@ -27,7 +27,7 @@ def sample_bus():
     wrap()
 
 
-def capture(seconds, switch_relay):
+def capture(seconds, switch_relay, cycles=1, off_ms=1000):
     if not 1 <= seconds <= 30:
         raise ValueError("Capture duration must be 1–30 seconds")
 
@@ -39,6 +39,7 @@ def capture(seconds, switch_relay):
     sm = rp2.StateMachine(0, sample_bus, freq=clock_hz, in_base=sda)
     dma = rp2.DMA()
     relay = None
+    relay_events = []
     try:
         if switch_relay:
             relay = Pin(2, Pin.OUT, value=0)
@@ -46,11 +47,20 @@ def capture(seconds, switch_relay):
         ctrl = dma.pack_ctrl(size=2, inc_read=False, inc_write=True, treq_sel=4)
         dma.config(read=sm, write=samples, count=capacity, ctrl=ctrl, trigger=True)
         sm.active(1)
+        armed_at = time.ticks_us()
         print("OSMO_CAPTURE_READY")
-        if relay is not None:
+        if relay is None:
+            time.sleep_ms(seconds * 1000)
+        else:
             time.sleep_ms(250)
-            relay.on()
-        time.sleep_ms(seconds * 1000)
+            for cycle in range(cycles):
+                relay.on()
+                relay_events.append((1, time.ticks_diff(time.ticks_us(), armed_at)))
+                time.sleep_ms(seconds * 1000)
+                relay.off()
+                relay_events.append((0, time.ticks_diff(time.ticks_us(), armed_at)))
+                if cycle + 1 < cycles:
+                    time.sleep_ms(off_ms)
     finally:
         if relay is not None:
             relay.off()
@@ -61,6 +71,8 @@ def capture(seconds, switch_relay):
         dma.close()
         rp2.PIO(0).remove_program(sample_bus)
 
+    for level, elapsed_us in relay_events:
+        print("OSMO_RELAY_V1", level, elapsed_us)
     print("OSMO_TRACE_V2", count, "LIMIT" if count == capacity else "WINDOW", clock_hz)
     for start in range(0, count, 32):
         end = min(start + 32, count)
