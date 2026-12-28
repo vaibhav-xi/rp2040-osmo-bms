@@ -109,3 +109,13 @@ The three bursts spanned approximately 1.19 ms, 1.60 ms and 1.20 ms in both capt
 The next pack-powered measurement can disconnect the PWM branch and use the GP26 divider on camera-side `P+` while GP27 measures `TH`. Capturing both through the burst window would check for coincident input-rail dips. With camera and pack disconnected from all power, tracing `TH` and `ID` from the flex connector to their first components would help identify their circuitry.
 
 [Aligned waveform](captures/th-400ks-waveform.png) · [Boot 1 TH samples](captures/th-400ks-window-1.csv.gz) · [Boot 1 bus trace](captures/th-400ks-window-1.trace) · [Boot 2 TH samples](captures/th-400ks-window-2.csv.gz) · [Boot 2 bus trace](captures/th-400ks-window-2.trace)
+
+### Camera P+ and TH together
+
+After the owner remade the GP26 connection, a direct ADC check read approximately 0.07 V with the relay open and 2.24 V with it closed. With the 100 kΩ / 47 kΩ divider, those readings correspond to about 0.22 V and 7.00 V at camera-side `P+`. GP27 kept its divider on `TH`. The Pico left GP16 in high impedance and sampled both ADC inputs in round-robin order while the PIO monitored SDA and SCL.
+
+In the 60 kS/s-per-channel startup trace, `P+` first crossed 6.8 V at 8.55 ms from relay enable. It briefly fell to 6.45 V at 8.78 ms and 6.61 V at 25.93 ms. `TH` rose through an approximately 1.55 V plateau before settling near 3.24 V. The first long TH burst started at 249.80 ms, more than 220 ms after both input-rail dips.
+
+In two repeat windows at 200 kS/s per channel, the three long TH bursts started at approximately 246.5, 251.7 and 257.0 ms from relay enable. The two `P+` medians were 7.00 V. Samples nearest TH lows below 1 V ranged from 6.90 to 7.07 V across both windows. The plot shows increased ripple during the TH bursts, with no drop comparable to the earlier startup dips. The sample interval was 5 µs per channel, with a 2.5 µs offset between `P+` and `TH`. The measurements cover the external input rail. Internal rails and faster transients remain unmeasured. SDA and SCL showed zero STARTs on all three boots.
+
+[Synchronized waveform](captures/rail-th-wired-waveform.png) · [Startup samples](captures/rail-th-startup-wired.csv.gz) · [Startup bus trace](captures/rail-th-startup-wired.trace) · [Fast window 1 samples](captures/rail-th-window-1-wired.csv.gz) · [Fast window 1 bus trace](captures/rail-th-window-1-wired.trace) · [Fast window 2 samples](captures/rail-th-window-2-wired.csv.gz) · [Fast window 2 bus trace](captures/rail-th-window-2-wired.trace)
