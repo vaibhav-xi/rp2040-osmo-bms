@@ -124,7 +124,7 @@ def read_relay_events(trace):
     return [tuple(map(int, line.split()[1:])) for line in trace.splitlines() if line.startswith("OSMO_RELAY_V1 ")]
 
 
-def write_logic_csv(trace, output, reference, th_scale, gp27_scale):
+def write_logic_csv(trace, output, reference, gp26_scale, gp27_scale):
     analog, separator, digital = trace.partition("OSMO_BUS_SECTION\n")
     lines = analog.splitlines()
     header = lines[0].split() if lines else []
@@ -141,31 +141,36 @@ def write_logic_csv(trace, output, reference, th_scale, gp27_scale):
     states, limit, edges_ms = parse_trace(digital)
     if not states or edges_ms is None:
         raise ValueError("Missing timestamped SDA/SCL samples")
-    gp27_label = "pwm_filter" if "OSMO_GP27_SIGNAL_V1 pwm-filter" in digital.splitlines() else "id"
+    digital_lines = digital.splitlines()
+    gp27_signal = next((line.partition(" ")[2].strip() for line in digital_lines if line.startswith("OSMO_GP27_SIGNAL_V1 ")), "id")
+    if gp27_signal not in {"id", "pwm-filter", "th"}:
+        raise ValueError("Unknown GP27 signal in four-pin capture")
+    gp27_label = gp27_signal.replace("-", "_")
+    gp26_label = "pwm_filter" if gp27_label == "th" else "th"
 
     relay_events = read_relay_events(digital)
     relay_times = [us / 1_000_000 for _, us in relay_events]
     relay_levels = [0, *(level for level, _ in relay_events)]
     offset = adc_offset_us / 1_000_000
     gp27_delay = 1 / (2 * rate)
-    th_volts_per_count = reference * th_scale / 4096
+    gp26_volts_per_count = reference * gp26_scale / 4096
     gp27_volts_per_count = reference * gp27_scale / 4096
-    fields = ["th_seconds", "th_volts_estimate", f"{gp27_label}_seconds", f"{gp27_label}_volts_estimate",
+    fields = [f"{gp26_label}_seconds", f"{gp26_label}_volts_estimate", f"{gp27_label}_seconds", f"{gp27_label}_volts_estimate",
               "sda", "scl", "relay_enable"]
     with output.open("x", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(fields)
-        for index, (th, gp27) in enumerate(analog_pairs):
+        for index, (gp26, gp27) in enumerate(analog_pairs):
             time_s = offset + index / rate
             edge = bisect_right(edges_ms, time_s * 1000) - 1
             sda = scl = ""
             if edge >= 0 and (not limit or time_s * 1000 <= edges_ms[-1]):
                 sda, scl = states[edge] & 1, states[edge] >> 1
             relay = relay_levels[bisect_right(relay_times, time_s)] if relay_events else ""
-            writer.writerow([f"{time_s:.8f}", f"{th * th_volts_per_count:.5f}", f"{time_s + gp27_delay:.8f}",
+            writer.writerow([f"{time_s:.8f}", f"{gp26 * gp26_volts_per_count:.5f}", f"{time_s + gp27_delay:.8f}",
                              f"{gp27 * gp27_volts_per_count:.5f}", sda, scl, relay])
-    label = "PWM filter" if gp27_label == "pwm_filter" else "ID"
-    print(f"Saved {pairs} TH and {label} samples per channel at {rate} samples/s to {output}")
+    labels = ["PWM filter" if label == "pwm_filter" else label.upper() for label in (gp26_label, gp27_label)]
+    print(f"Saved {pairs} {labels[0]} and {labels[1]} samples per channel at {rate} samples/s to {output}")
     if any(4095 in pair for pair in analog_pairs):
         print("An ADC channel reached full scale. Peak voltage is uncertain.")
 
@@ -242,12 +247,14 @@ def main():
     logic.add_argument("--cycles", type=int, choices=(1, 2), default=1)
     logic.add_argument("--off-ms", type=int, default=1250)
     logic.add_argument("--th-pwm", type=int, help="GP16 PWM duty percent on boot two with the external TH filter wired")
-    logic.add_argument("--gp27-signal", choices=("id", "pwm-filter"), default="id", help="signal wired through the GP27 divider")
+    logic.add_argument("--gp27-signal", choices=("id", "pwm-filter", "th"), default="id",
+                       help="signal wired through GP27; choose th when GP26 is the PWM filter")
     logic.add_argument("--vref", type=float, default=3.3)
-    for signal in ("th", "id"):
-        destination = "GP26" if signal == "th" else "GP27"
-        logic.add_argument(f"--{signal}-top-ohms", type=float, default=100_000, help=f"upper {destination} divider resistor")
-        logic.add_argument(f"--{signal}-bottom-ohms", type=float, default=47_000, help=f"lower {destination} divider resistor")
+    for gpio, original_signal in (("gp26", "th"), ("gp27", "id")):
+        logic.add_argument(f"--{gpio}-top-ohms", f"--{original_signal}-top-ohms", type=float, default=100_000,
+                           help=f"upper {gpio.upper()} divider resistor")
+        logic.add_argument(f"--{gpio}-bottom-ohms", f"--{original_signal}-bottom-ohms", type=float, default=47_000,
+                           help=f"lower {gpio.upper()} divider resistor")
     rail.add_argument("--cycles", type=int, choices=(1, 2), default=2)
     rail.add_argument("--off-ms", type=int, default=1250, help="relay-off interval between the two power-ups")
     for command, seconds, rate in ((analog, 4, 12000), (thermistor, 4, 12000), (rail, 10, 6000)):
@@ -288,11 +295,11 @@ def main():
             analog_output = args.output.with_suffix(".analog.csv")
             if analog_output.exists():
                 parser.error(f"output already exists: {analog_output}")
-            resistances = (args.th_top_ohms, args.th_bottom_ohms, args.id_top_ohms, args.id_bottom_ohms)
+            resistances = (args.gp26_top_ohms, args.gp26_bottom_ohms, args.gp27_top_ohms, args.gp27_bottom_ohms)
             if any(not math.isfinite(value) or value <= 0 for value in (*resistances, args.vref)):
                 parser.error("divider resistances and reference voltage must be positive and finite")
-            th_scale = 1 + args.th_top_ohms / args.th_bottom_ohms
-            gp27_scale = 1 + args.id_top_ohms / args.id_bottom_ohms
+            gp26_scale = 1 + args.gp26_top_ohms / args.gp26_bottom_ohms
+            gp27_scale = 1 + args.gp27_top_ohms / args.gp27_bottom_ohms
             first_on_ms = off_ms = 0
             if args.cycles == 2:
                 off_ms = args.off_ms
@@ -305,7 +312,7 @@ def main():
             call = (f"capture_logic({args.seconds}, {args.rate}, {args.relay}, {first_on_ms}, {off_ms}, "
                     f"{args.th_pwm}, {args.gp27_signal!r})")
             trace = run_sampler(args.port, args.seconds, files, call, reset=True)
-            write_logic_csv(trace, analog_output, args.vref, th_scale, gp27_scale)
+            write_logic_csv(trace, analog_output, args.vref, gp26_scale, gp27_scale)
         elif args.command == "capture":
             if args.seconds < 1 or args.off_ms < 0:
                 parser.error("use a positive capture window and a nonnegative off interval")

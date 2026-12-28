@@ -75,3 +75,13 @@ A separate 100 kS/s-per-channel window covering 200–440 ms after relay enable 
 The owner connected the GP16 RC branch to TH and reported a 10 kΩ pull-up from ID to Pico-provided 3.3 V. Paired captures compared a high-impedance GP16 during the first boot with 0% or 50% PWM duty during the second. Both TH and ID ADC estimates stayed near 0.23 V even on the baseline boots. A direct ADC read reproduced the low readings. A pad-level check saw both logic levels on GP16 at 50% duty, so the Pico generated PWM. The filter output and actual TH-pad voltage remain unverified. SDA and SCL rose at each boot with no complete camera-initiated I²C address. [0% duty trace](captures/th-pwm-0-live.trace) · [50% duty trace](captures/th-pwm-50-live.trace)
 
 During a separate powered check with PWM disabled, the owner measured about 0.9–3.0 V directly at TH and 0.84–3.0 V at a midpoint. The midpoint still needs to be identified. The PWM filter node may follow TH while GP16 is high-impedance. The GP26 divider midpoint should instead read 47/147 of the TH voltage, about 0.29–0.96 V over that range. The Pico reported about 0.08 V at GP26 in that same measurement window. Confirm continuity to the physical GP26 pin and both divider resistors before interpreting a PWM comparison.
+
+With separate dividers connected to the filter junction on GP26 and `TH` on GP27, the Pico measured both voltages simultaneously. Each row is the median of the corresponding powered window after the first 50 ms.
+
+| GP16 setting | PWM filter junction | Camera TH |
+| --- | --- | --- |
+| High impedance | 2.75 V | 3.17 V |
+| 0% PWM | 0.66 V | 2.82 V |
+| 50% PWM | 1.90 V | 3.03 V |
+
+The TH pull-up and the series resistor affect the loaded filter voltage. At 50% duty, TH sat around 0.65 V before the second relay enable, so that trial pre-biased TH while camera power was off. The short low-going TH pulses persisted at both tested duties. SDA and SCL returned to idle on both boots, and neither PWM setting elicited a complete camera-initiated I²C address. [Voltage comparison](captures/th-and-filter-waveform.png) · [0% duty capture](captures/th-and-filter-0-live.trace) · [50% duty capture](captures/th-and-filter-50-live.trace)

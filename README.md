@@ -97,7 +97,7 @@ Power the Pico from USB and keep its ground tied to Osmo `P−`. Wire with the r
 | `TH` | 100 kΩ from `TH` to GP26 (physical pin 31), then 47 kΩ from GP26 to `P−` |
 | `ID` | 100 kΩ from `ID` to GP27 (physical pin 32), then 47 kΩ from GP27 to `P−` |
 
-Leave existing pull-downs in place to compare with the earlier startup captures. Each divider presents a 147 kΩ load. A weakly biased signal can change when connected, especially on `ID`. If you use a different divider ratio, pass its actual values with the corresponding `--th-top-ohms`, `--th-bottom-ohms`, `--id-top-ohms`, and `--id-bottom-ohms` options. Verify the divider keeps the Pico input within 0–3.3 V. [Pico electrical limits and pinout](https://datasheets.raspberrypi.org/pico/pico_datasheet.pdf)
+Leave existing pull-downs in place to compare with the earlier startup captures. Each divider presents a 147 kΩ load. A weakly biased signal can change when connected, especially on `ID`. If you use a different divider ratio, pass its actual values with the corresponding `--gp26-top-ohms`, `--gp26-bottom-ohms`, `--gp27-top-ohms`, and `--gp27-bottom-ohms` options. Verify the divider keeps the Pico input within 0–3.3 V. [Pico electrical limits and pinout](https://datasheets.raspberrypi.org/pico/pico_datasheet.pdf)
 
 ```sh
 .venv/bin/python tools/osmo_bus.py logic \
@@ -131,4 +131,4 @@ The PWM filter junction is at the capacitor. The separate measurement junction i
 
 GP16 starts as an input for the first boot. The PWM starts during the off interval and runs at the selected duty for the second boot. The trace records the duty and enable time. `--th-pwm` selects duty in percent, so use the measured TH voltage to compare boots. The Pico releases GP16 and switches off the relay at the end.
 
-To measure both sides of the 22 kΩ resistor, keep the GP26 divider on `TH` and move the upper end of the GP27 divider from `ID` to the PWM filter junction at the capacitor. Each divider keeps its own 47 kΩ to `P−`. Add `--gp27-signal pwm-filter` to record that wiring in the trace and export the GP27 voltages under `pwm_filter_volts_estimate`.
+To measure both sides of the 22 kΩ resistor, use one divider on `TH` and the other on the PWM filter junction at the capacitor. Each divider keeps its own 47 kΩ to `P−`. Use `--gp27-signal pwm-filter` if GP27 senses the filter, or `--gp27-signal th` if GP27 senses TH and GP26 senses the filter. The raw trace records the assignment and the CSV labels the voltages accordingly.

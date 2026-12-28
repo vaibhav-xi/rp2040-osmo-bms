@@ -28,7 +28,7 @@ def capture_logic(seconds, rate, switch_relay, first_on_ms=0, off_ms=0, th_pwm=N
             bias_pin = Pin(16, Pin.IN, pull=None)
         sm.active(1)
         armed_at = time.ticks_us()
-        # AINSEL is zero, so the round-robin FIFO starts with GP26 (TH).
+        # AINSEL is zero, so the round-robin FIFO starts with GP26.
         mem32[ADC_CS] = ADC_ENABLE | ADC_RUN | (0b11 << 16)
         adc_offset_us = time.ticks_diff(time.ticks_us(), armed_at)
         deadline = time.ticks_add(time.ticks_ms(), seconds * 1000 + 500)
