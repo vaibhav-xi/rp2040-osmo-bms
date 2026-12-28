@@ -119,3 +119,11 @@ In the 60 kS/s-per-channel startup trace, `P+` first crossed 6.8 V at 8.55 ms fr
 In two repeat windows at 200 kS/s per channel, the three long TH bursts started at approximately 246.5, 251.7 and 257.0 ms from relay enable. The two `P+` medians were 7.00 V. Samples nearest TH lows below 1 V ranged from 6.90 to 7.07 V across both windows. The plot shows increased ripple during the TH bursts, with no drop comparable to the earlier startup dips. The sample interval was 5 µs per channel, with a 2.5 µs offset between `P+` and `TH`. The measurements cover the external input rail. Internal rails and faster transients remain unmeasured. SDA and SCL showed zero STARTs on all three boots.
 
 [Synchronized waveform](captures/rail-th-wired-waveform.png) · [Startup samples](captures/rail-th-startup-wired.csv.gz) · [Startup bus trace](captures/rail-th-startup-wired.trace) · [Fast window 1 samples](captures/rail-th-window-1-wired.csv.gz) · [Fast window 1 bus trace](captures/rail-th-window-1-wired.trace) · [Fast window 2 samples](captures/rail-th-window-2-wired.csv.gz) · [Fast window 2 bus trace](captures/rail-th-window-2-wired.trace)
+
+### Manual-power baseline with the Pico disconnected
+
+The owner powered the camera manually with TH and ID open and the Pico disconnected. With the supply lead secured, the meter read about 7.2 V at camera-side P+ and 3.3 V each at SDA, SCL and TH, relative to P−. An earlier meter check with the Pico powered off read 0 V at ID and 3.3 V at TH. These readings describe DC levels within the meter's response time.
+
+One open-pin run showed isolated red flashes separated by pauses. A loose supply wire opened during that run. After power was restored, the owner observed the earlier sequence of two red flashes followed by continuous blinking, still with TH and ID open and the Pico disconnected. The interrupted run leaves the reason for the brief change in blink cadence unresolved. The repeatable pattern is present without the Pico wiring.
+
+The next bias comparison uses the same manual supply and leaves ID open throughout. With power off, connect 10 kΩ from TH to P− and then repeat the boot and Power/Function button test. The estimated 3.3 V source through 4 kΩ predicts about 2.36 V at TH with this resistor and the ADC tap removed.
