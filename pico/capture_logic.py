@@ -2,7 +2,7 @@ import gc
 from machine import PWM
 
 
-def capture_logic(seconds, rate, switch_relay, first_on_ms=0, off_ms=0, th_pwm=None):
+def capture_logic(seconds, rate, switch_relay, first_on_ms=0, off_ms=0, th_pwm=None, gp27_signal="id"):
     pairs = seconds * rate
     if not 1 <= pairs <= 24000 or not 1000 <= rate <= 48_000 or ADC_CLOCK % (2 * rate):
         raise ValueError("Invalid rate or sample count")
@@ -67,6 +67,8 @@ def capture_logic(seconds, rate, switch_relay, first_on_ms=0, off_ms=0, th_pwm=N
     print("OSMO_ANALOG_PAIR_V1", rate, pairs, adc_offset_us)
     print_adc_samples(adc_samples)
     print("OSMO_BUS_SECTION")
+    if gp27_signal != "id":
+        print("OSMO_GP27_SIGNAL_V1", gp27_signal)
     if pwm_at is not None:
         print("OSMO_TH_PWM_V1", th_pwm, pwm_at)
     print_bus_trace(edge_samples, edge_count, clock_hz, relay_events)

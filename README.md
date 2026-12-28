@@ -130,3 +130,5 @@ The PWM filter junction is at the capacitor. The separate measurement junction i
 ```
 
 GP16 starts as an input for the first boot. The PWM starts during the off interval and runs at the selected duty for the second boot. The trace records the duty and enable time. `--th-pwm` selects duty in percent, so use the measured TH voltage to compare boots. The Pico releases GP16 and switches off the relay at the end.
+
+To measure both sides of the 22 kΩ resistor, keep the GP26 divider on `TH` and move the upper end of the GP27 divider from `ID` to the PWM filter junction at the capacitor. Each divider keeps its own 47 kΩ to `P−`. Add `--gp27-signal pwm-filter` to record that wiring in the trace and export the GP27 voltages under `pwm_filter_volts_estimate`.
