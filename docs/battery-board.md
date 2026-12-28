@@ -126,4 +126,4 @@ The owner powered the camera manually with TH and ID open and the Pico disconnec
 
 One open-pin run showed isolated red flashes separated by pauses. A loose supply wire opened during that run. After power was restored, the owner observed the earlier sequence of two red flashes followed by continuous blinking, still with TH and ID open and the Pico disconnected. The interrupted run leaves the reason for the brief change in blink cadence unresolved. The repeatable pattern is present without the Pico wiring.
 
-The next bias comparison uses the same manual supply and leaves ID open throughout. With power off, connect 10 kΩ from TH to P− and then repeat the boot and Power/Function button test. The estimated 3.3 V source through 4 kΩ predicts about 2.36 V at TH with this resistor and the ADC tap removed.
+With the same manual supply and ID left open, the owner connected 10 kΩ from TH to P−. TH measured about 2.3 V, close to the 2.36 V predicted by the earlier bias estimate with the ADC tap removed. The red blink pattern stayed the same. The button response was not recorded for this comparison.
