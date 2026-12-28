@@ -238,6 +238,7 @@ def main():
     logic.add_argument("--output", type=Path, required=True)
     logic.add_argument("--cycles", type=int, choices=(1, 2), default=1)
     logic.add_argument("--off-ms", type=int, default=1250)
+    logic.add_argument("--th-pwm", type=int, help="GP16 PWM duty percent on boot two with the external TH filter wired")
     logic.add_argument("--vref", type=float, default=3.3)
     for signal in ("th", "id"):
         logic.add_argument(f"--{signal}-top-ohms", type=float, default=100_000)
@@ -293,8 +294,10 @@ def main():
                 first_on_ms = (args.seconds * 1000 - 100 - off_ms) // 2
                 if not args.relay or off_ms <= 0 or first_on_ms < 100:
                     parser.error("two power-ups require --relay and a positive off interval that fits in the capture")
+            if args.th_pwm is not None and (not 0 <= args.th_pwm <= 100 or args.cycles != 2 or off_ms < 150):
+                parser.error("--th-pwm requires a duty of 0–100 percent and two power-ups with at least 150 ms off")
             files = ("capture.py", "capture_id.py", "capture_logic.py")
-            call = f"capture_logic({args.seconds}, {args.rate}, {args.relay}, {first_on_ms}, {off_ms})"
+            call = f"capture_logic({args.seconds}, {args.rate}, {args.relay}, {first_on_ms}, {off_ms}, {args.th_pwm})"
             trace = run_sampler(args.port, args.seconds, files, call, reset=True)
             write_logic_csv(trace, analog_output, args.vref, th_scale, id_scale)
         elif args.command == "capture":
@@ -321,6 +324,9 @@ def main():
             if line.startswith("OSMO_PROBE_V1 "):
                 _, cycle, address, result = line.split()
                 print(f"Pico probe on boot {cycle}: 0x{address} {result}")
+            if line.startswith("OSMO_TH_PWM_V1 "):
+                _, duty, elapsed_us = line.split()
+                print(f"TH bias PWM enabled at {int(elapsed_us) / 1000:.3f} ms, duty {duty}%")
         show_trace(samples, limit, times_ms, args.edges, relay_events)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")

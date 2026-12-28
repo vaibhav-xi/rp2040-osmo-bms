@@ -106,3 +106,25 @@ python3 tools/osmo_bus.py decode four-pin.trace --edges
 ```
 
 The `.trace` keeps the exact digital edges and relay timestamps. The matching `.analog.csv` adds TH and ID voltage estimates alongside the sampled SDA/SCL levels. The ADC alternates between TH and ID, so the CSV includes a timestamp for each analog value. The command uses a MicroPython soft reset to make room for both buffers, then runs in RAM. The default captures four seconds at 6,000 samples/s per analog channel. For a two-boot capture use `--cycles 2 --seconds 8 --rate 3000`. Faster analog captures trade recording time for resolution. [RP2040 ADC round-robin behavior](https://www.raspberrypi.com/documentation/pico-sdk/hardware.html#hardware_adc)
+
+### Compare a generated TH bias
+
+Wire this additional branch with the relay off and the Osmo USB-C unplugged. Keep the TH and ID ADC dividers connected.
+
+```text
+Pico GP16 (pin 21) ── 4.7 kΩ ──●── 22 kΩ ── Osmo TH
+                               │
+                             100 nF
+                               │
+Osmo P− / Pico GND ────────────┘
+```
+
+GP16 supplies 50 kHz PWM. The 4.7 kΩ resistor and capacitor smooth it, and the 22 kΩ resistor limits current into the already biased TH line. The Pico measures the resulting TH voltage through GP26. This setup is for brief startup tests with the protected pack and the camera's charging port unplugged.
+
+```sh
+.venv/bin/python tools/osmo_bus.py logic \
+  --port /dev/cu.usbmodem21101 --relay --cycles 2 --seconds 8 --rate 3000 \
+  --th-pwm 50 --output th-bias.trace
+```
+
+GP16 starts as an input for the first boot. The PWM starts during the off interval and runs at the selected duty for the second boot. The trace records the duty and enable time. `--th-pwm` selects duty in percent, so use the measured TH voltage to compare boots. The Pico releases GP16 and switches off the relay at the end.
