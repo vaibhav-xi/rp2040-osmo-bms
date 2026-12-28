@@ -18,6 +18,13 @@ A compact 2S design could combine a cell monitor and fuel gauge with a low-ohm c
 
 These are comparison parts. A Pocket 2 repair report identifies a BQ25881 2S boost charger on that camera's mainboard. A contemporary TI reference design pairs the related BQ25883 charger with a BQ28Z610 pack gauge. This makes the BQ28Z610 a concrete comparison for an original pack capture. A donor board photograph with readable markings would help identify the actual silicon. [Pocket 2 mainboard repair](https://ramzezka.wordpress.com/2023/02/17/%D1%80%D0%B5%D0%BC%D0%BE%D0%BD%D1%82-dji-pocket-2/) · [TI BQ25881 datasheet mirror](https://www.alldatasheet.com/datasheet-pdf/pdf/1098325/TI1/BQ25881.html) · [TI charger and pack gauge reference design](https://www.ti.com/tool/PMP40496)
 
+## Original-model repair evidence
+
+- A Japanese OT110 teardown exposed one face of the original HB3 pack board. In the last battery photo, rotate the photo 180 degrees to read `NTC` by the flex pads and `B−` by the cell-side terminal. The `NTC` marking supports a pack temperature-sense connection and makes it likely that it mates to the flex's `TH` net. Continuity, the thermistor value and the pack IC markings remain unverified. [Japanese OT110 teardown and HB3 board photo](https://www.lehman-miler.com/2024/01/osmo-pocket.html)
+- One Pocket 1 owner reported a working external two-cell 18650 conversion using the original battery control board. A second owner in the thread reported a working cell replacement. These reports provide a precedent for reusing an intact donor board without buying a new battery assembly. The OT110 factory charge limit is 8.8 V. Keep the camera USB-C disconnected when testing a substitute pack with an unverified charging limit. [Pocket 1 owner repair thread](https://www.reddit.com/r/osmopocket/comments/114vudx/pocket_1_battery_died_and_im_trying_to_fit/) · [DJI battery specifications](https://dl.djicdn.com/downloads/Osmo%20Pocket/20190919/Osmo_Pocket_User_Manual_v1.2_en.pdf#page=14)
+- PKBIOSFIX shows public previews of both faces of the original OT110 mainboard. The reverse shows `PP000389.10`. The high-resolution archive requires a forum account. The photos are a reference for locating connector pads and reading component markings from the camera in hand. [OT110 mainboard photo thread](https://pkbiosfix.com/threads/dji-osmo-pocket-ot110-camera-motherboard-hd-photos.5481/)
+- Another Pocket 1 owner reported recording on USB power with a failing battery still installed. DJI documents a 5 V USB input. Batteryless boot remains unverified. A USB-only test with the substitute pack and Pico signal harness physically disconnected can check for an LED, display or gimbal response and for USB enumeration. [Pocket 1 owner report](https://www.reddit.com/r/osmopocket/comments/1qpnpxf/what_should_i_do_osmo_pocket_1/) · [DJI USB input](https://dl.djicdn.com/downloads/Osmo%20Pocket/20190919/Osmo_Pocket_User_Manual_v1.2_en.pdf#page=5)
+
 ## Live bench results
 
 The Pico ran the sampler on its existing MicroPython v1.29.0 installation. The two relay captures each recorded `0, 1, 3`, meaning both lines started low, then SDA rose followed by SCL. Both lines stayed high for the rest of the 10-second relay-only window and the 30-second window that included a Power/Function button press. The owner saw red blinking and no camera startup during the latter window. There were zero I²C START conditions, so the capture contains no gauge address or commands. DJI documents three fast red flashes before low-battery shutdown. The reported sequence of two flashes followed by continuous flashing does not establish that diagnosis. [DJI status LED table](https://dl.djicdn.com/downloads/Osmo%20Pocket/20190919/Osmo_Pocket_User_Manual_v1.2_en.pdf#page=9)
@@ -85,3 +92,20 @@ With separate dividers connected to the filter junction on GP26 and `TH` on GP27
 | 50% PWM | 1.90 V | 3.03 V |
 
 The TH pull-up and the series resistor affect the loaded filter voltage. At 50% duty, TH sat around 0.65 V before the second relay enable, so that trial pre-biased TH while camera power was off. The short low-going TH pulses persisted at both tested duties. SDA and SCL returned to idle on both boots, and neither PWM setting elicited a complete camera-initiated I²C address. [Voltage comparison](captures/th-and-filter-waveform.png) · [0% duty capture](captures/th-and-filter-0-live.trace) · [50% duty capture](captures/th-and-filter-50-live.trace)
+
+### TH at 400 kS/s
+
+Two relay startups used GP27 alone at 400 kS/s, with the existing 100 kΩ / 47 kΩ TH divider and the PWM filter branch still attached. GP16 was an input with no pull. Each CSV contains 48,000 samples at 2.5 µs intervals. The `OSMO_TH_WINDOW_V1` value in each trace is the ADC start offset in microseconds from relay enable. The TH median in both windows was approximately 3.16 V.
+
+| Timing from relay enable | Boot 1 | Boot 2 |
+| --- | ---: | ---: |
+| SDA and SCL both high | 25.433 ms | 12.795 ms |
+| First long TH burst | 256.747 ms | 243.952 ms |
+| Second long TH burst | 261.962 ms | 249.167 ms |
+| Third long TH burst | 267.210 ms | 254.414 ms |
+
+The three bursts spanned approximately 1.19 ms, 1.60 ms and 1.20 ms in both captures. Their first onsets came about 231 ms after the bus reached idle. Several short pulse groups preceded the bursts at about 3.34 ms intervals. Individual runs below 1 V in the bursts spanned about 5–45 µs at this sample rate, counting runs with at least two samples. The simultaneous edge captures showed zero I²C START conditions. The timing shows repeatable startup activity on TH. The signal source and its role in startup remain unknown.
+
+The next pack-powered measurement can disconnect the PWM branch and use the GP26 divider on camera-side `P+` while GP27 measures `TH`. Capturing both through the burst window would check for coincident input-rail dips. With camera and pack disconnected from all power, tracing `TH` and `ID` from the flex connector to their first components would help identify their circuitry.
+
+[Aligned waveform](captures/th-400ks-waveform.png) · [Boot 1 TH samples](captures/th-400ks-window-1.csv.gz) · [Boot 1 bus trace](captures/th-400ks-window-1.trace) · [Boot 2 TH samples](captures/th-400ks-window-2.csv.gz) · [Boot 2 bus trace](captures/th-400ks-window-2.trace)
