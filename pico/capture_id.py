@@ -19,31 +19,57 @@ ADC_DREQ = 36
 ADC_CLOCK = 48_000_000
 
 
-def capture_id(seconds, rate, switch_relay, first_on_ms=0, off_ms=0):
-    count = seconds * rate
-    if not 1 <= count <= 60000 or not 1000 <= rate <= 500_000 or ADC_CLOCK % rate:
-        raise ValueError("Invalid rate or sample count")
-
-    samples = bytearray(count * 2)
+def prepare_adc_capture(samples, rate, dual=False):
     ADC(Pin(26))  # Put the pad into analog input mode before touching the ADC registers.
+    if dual:
+        ADC(Pin(27))
     previous_div = mem32[ADC_DIV]
     previous_fifo = mem32[ADC_FCS] & 0x0F00000F
     previous_cs = mem32[ADC_CS] & 0x001F7003
+    previous = (previous_div, previous_fifo, previous_cs)
     dma = rp2.DMA()
-    relay = None
-    relay_sample = -1
-    relay_events = []
     try:
-        if switch_relay:
-            relay = Pin(2, Pin.OUT, value=0)
-
         mem32[ADC_CS] = ADC_ENABLE
         while not mem32[ADC_FCS] & FIFO_EMPTY:
             _ = mem32[ADC_FIFO]
         mem32[ADC_DIV] = (ADC_CLOCK // rate - 1) << 8
         mem32[ADC_FCS] = FIFO_CONFIG
         ctrl = dma.pack_ctrl(size=1, inc_read=False, inc_write=True, treq_sel=ADC_DREQ)
-        dma.config(read=ADC_FIFO, write=samples, count=count, ctrl=ctrl, trigger=True)
+        dma.config(read=ADC_FIFO, write=samples, count=len(samples) // 2, ctrl=ctrl, trigger=True)
+    except BaseException:
+        finish_adc_capture(dma, previous)
+        raise
+    return dma, previous
+
+
+def finish_adc_capture(dma, previous):
+    mem32[ADC_CS] = ADC_ENABLE
+    dma.close()
+    while not mem32[ADC_CS] & ADC_READY:
+        time.sleep_us(1)
+    while not mem32[ADC_FCS] & FIFO_EMPTY:
+        _ = mem32[ADC_FIFO]
+    mem32[ADC_DIV], mem32[ADC_FCS], mem32[ADC_CS] = previous
+
+
+def print_adc_samples(samples):
+    for start in range(0, len(samples), 768):
+        print(b2a_base64(samples[start : start + 768]).decode().rstrip())
+
+
+def capture_id(seconds, rate, switch_relay, first_on_ms=0, off_ms=0):
+    count = seconds * rate
+    if not 1 <= count <= 60000 or not 1000 <= rate <= 500_000 or ADC_CLOCK % rate:
+        raise ValueError("Invalid rate or sample count")
+
+    samples = bytearray(count * 2)
+    dma, previous = prepare_adc_capture(samples, rate)
+    relay = None
+    relay_sample = -1
+    relay_events = []
+    try:
+        if switch_relay:
+            relay = Pin(2, Pin.OUT, value=0)
         mem32[ADC_CS] = ADC_ENABLE | ADC_RUN
 
         if relay is not None:
@@ -67,18 +93,9 @@ def capture_id(seconds, rate, switch_relay, first_on_ms=0, off_ms=0):
     finally:
         if relay is not None:
             relay.off()
-        mem32[ADC_CS] = ADC_ENABLE
-        dma.close()
-        while not mem32[ADC_CS] & ADC_READY:
-            time.sleep_us(1)
-        while not mem32[ADC_FCS] & FIFO_EMPTY:
-            _ = mem32[ADC_FIFO]
-        mem32[ADC_FCS] = previous_fifo
-        mem32[ADC_DIV] = previous_div
-        mem32[ADC_CS] = previous_cs
+        finish_adc_capture(dma, previous)
 
     for index, level in relay_events:
         print("OSMO_ADC_RELAY_V1", index, level)
     print("OSMO_ID_V1", rate, relay_sample, count)
-    for start in range(0, len(samples), 768):
-        print(b2a_base64(samples[start : start + 768]).decode().rstrip())
+    print_adc_samples(samples)
