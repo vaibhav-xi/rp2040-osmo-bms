@@ -121,6 +121,8 @@ Osmo P− / Pico GND ────────────┘
 
 GP16 supplies 50 kHz PWM. The 4.7 kΩ resistor and capacitor smooth it, and the 22 kΩ resistor limits current into the already biased TH line. The Pico measures the resulting TH voltage through GP26. This setup is for brief startup tests with the protected pack and the camera's charging port unplugged.
 
+The PWM filter junction is at the capacitor. The separate measurement junction is at GP26 (physical pin 31), with 100 kΩ from `TH` to GP26 and 47 kΩ from GP26 to `P−`. With that divider, a 3.0 V reading at `TH` corresponds to about 0.96 V at GP26.
+
 ```sh
 .venv/bin/python tools/osmo_bus.py logic \
   --port /dev/cu.usbmodem21101 --relay --cycles 2 --seconds 8 --rate 3000 \
